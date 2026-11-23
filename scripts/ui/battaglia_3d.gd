@@ -80,10 +80,10 @@ func setup(eng) -> void:
 	en.background_color = Color("#140d08")
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	en.ambient_light_color = Color("#f2dfc0")
-	en.ambient_light_energy = 0.26
+	en.ambient_light_energy = 0.22
 	# filmico con esposizione un po' bassa: le miniature (texture chiare) non si sbiancano
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	en.tonemap_exposure = 0.95
+	en.tonemap_exposure = 0.88
 	en.tonemap_white = 2.2
 	en.adjustment_enabled = true
 	en.adjustment_contrast = 1.08
@@ -92,7 +92,7 @@ func setup(eng) -> void:
 	vp.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.light_energy = 0.95
+	sun.light_energy = 0.78
 	sun.light_color = Color("#ffe9c8")
 	sun.shadow_opacity = 0.75
 	# luce di riempimento fredda dal lato opposto: dà volume alle miniature senza schiarirle
@@ -202,9 +202,6 @@ func _terreno(l: String, dl: float) -> void:
 	var p: Vector2 = D.LOCALI[l]["pos"]
 	var lw := LW
 	var lh := LH
-	var kp := 150.0          # pixel di mappa per unità
-	var px := lw * kp
-	var py := lh * kp
 	var tab := MeshInstance3D.new()
 	var tm := PlaneMesh.new()
 	tm.size = Vector2(16, 11)
@@ -216,17 +213,24 @@ func _terreno(l: String, dl: float) -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(lw, lh)
 	pm.mesh = plane
+	# un campo di pergamena tenue, senza la mappa del gioco sotto: restano solo i settori, la località e le mura
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = UI.tex("res://assets/mappa/mappa_3d.jpg")
-	m.albedo_color = Color(0.78, 0.76, 0.72)
+	var nt := NoiseTexture2D.new()
+	nt.width = 512
+	nt.height = 256
+	nt.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.012
+	fn.fractal_octaves = 4
+	fn.seed = hash(l)
+	nt.noise = fn
+	var gr := Gradient.new()
+	gr.set_color(0, Color("#a89270"))
+	gr.set_color(1, Color("#bfaa84"))
+	nt.color_ramp = gr
+	m.albedo_texture = nt
 	m.roughness = 1.0
 	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	var sx := px / 4096.0
-	var sy := py / 3489.0
-	# la mappa è spostata in modo che la località cada sotto il suo modello, alle spalle di chi la tiene
-	var cx := p.x - dl * LOC_X * kp
-	m.uv1_scale = Vector3(sx, sy, 1)
-	m.uv1_offset = Vector3(clampf((cx - px * 0.5) / 4096.0, 0.0, 1.0 - sx), clampf((p.y - py * 0.5) / 3489.0, 0.0, 1.0 - sy), 0)
 	pm.material_override = m
 	mondo.add_child(pm)
 	var bordo := MeshInstance3D.new()
