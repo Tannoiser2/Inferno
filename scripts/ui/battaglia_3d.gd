@@ -17,13 +17,13 @@ const CAV := ["ritter", "cav", "berr", "cl"]
 const SC := 2.0
 # Il campo come la plancia della battaglia: l'attaccante a sinistra, il difensore a destra (con la località
 # alle spalle); per ognuno il Fronte in tre settori (ala, centro, ala) e dietro la Riserva.
-const LW := 9.0          # larghezza della mini mappa
+const LW := 11.4         # larghezza della mini mappa
 const LH := 4.4          # profondità
 const FR := [0.12, 2.1]  # Fronte: distanza dal centro (da, a)
 const RI := [2.25, 3.25] # Riserva
 const ZS := 1.4          # larghezza di un settore del Fronte
-const LOC_X := 3.95      # la località (modello 3D) alle spalle
-const MURO := [0.12, 1.35]  # le mura dell'Assalto: dal fronte esterno al cammino di ronda interno
+const LOC_X := 4.3      # la località (modello 3D) alle spalle
+const MURO := FR          # le mura dell'Assalto: grandi quanto i settori del Fronte del difensore
 const HM := 0.2          # altezza delle mura       # scala dei reparti (miniature, stendardi, nomi) sulla mini mappa
 const MODELLI := {"citta": "res://assets/modelli/citta.glb", "cittadina": "res://assets/modelli/cittadina.glb",
 		"castello": "res://assets/modelli/castello.glb", "avamposto": "res://assets/modelli/castello.glb"}
@@ -180,7 +180,7 @@ func vista_iniziale() -> void:
 	pitch = 0.88
 	# su schermi più stretti (iPad) la camera si allontana perché si veda tutto il campo
 	var asp := size.x / maxf(size.y, 1.0) if size.y > 10.0 else 2.6
-	dist = 6.3 * clampf(2.6 / asp, 1.0, 1.7)
+	dist = 7.4 * clampf(2.6 / asp, 1.0, 1.7)
 	target = Vector3(0, 0, 0.2)
 	_cam()
 
@@ -267,7 +267,9 @@ func _linea(a: Vector3, c: Vector3, sp := 0.03) -> void:
 	mondo.add_child(mi)
 
 
-func _scritta(t: String, at: Vector3, sz: int, col: Color, font: Font = null) -> Label3D:
+## Scritta stesa sul campo. lato: 0 = si legge dal davanti (camera); -1/+1 = ruotata di 90 gradi, lungo il lato lungo,
+## leggibile da chi sta a sinistra (attaccante) o a destra (difensore), come sulla plancia.
+func _scritta(t: String, at: Vector3, sz: int, col: Color, font: Font = null, lato := 0.0) -> Label3D:
 	var l := Label3D.new()
 	l.text = t
 	l.font = font if font != null else UI.font_head
@@ -275,7 +277,7 @@ func _scritta(t: String, at: Vector3, sz: int, col: Color, font: Font = null) ->
 	l.pixel_size = 0.0048
 	l.modulate = col
 	l.outline_size = 0
-	l.rotation = Vector3(-PI * 0.5, 0, 0)
+	l.rotation = Vector3(-PI * 0.5, 0.0 if lato == 0.0 else lato * PI * 0.5, 0)
 	l.position = at
 	l.double_sided = false
 	mondo.add_child(l)
@@ -299,10 +301,10 @@ func _settori() -> void:
 			_quad(d * FR[0], d * FR[1], z - ZS * 0.5, z + ZS * 0.5, y, c)
 			if not difesa_murata:
 				var nm: String = e.nome_pos(s, p)
-				_scritta(nm.capitalize() if p != 1 else "Centro", Vector3(d * (FR[1] - 0.45), y + 0.002, z - ZS * 0.5 + 0.17), 46, ink)
+				_scritta(nm.capitalize() if p != 1 else "Centro", Vector3(d * (FR[1] - 0.14), y + 0.002, z), 44, ink, null, d)
 		# Riserva
 		_quad(d * RI[0], d * RI[1], -zmax, zmax, y, Color(0.35, 0.25, 0.15, 0.22))
-		var rl := _scritta("Riserva", Vector3(d * (RI[0] + RI[1]) * 0.5, y + 0.002, -zmax + 0.2), 46, ink)
+		_scritta("Riserva", Vector3(d * (RI[1] - 0.14), y + 0.002, 0), 50, ink, null, d)
 		# cornici
 		for x in [FR[0], FR[1], RI[0], RI[1]]:
 			_linea(Vector3(d * x, y, -zmax), Vector3(d * x, y, zmax))
@@ -325,13 +327,19 @@ func _fortezza(l: String, d: float) -> void:
 	var sc: PackedScene = load(path)
 	var n: Node3D = sc.instantiate()
 	var ab := _aabb(n, Transform3D.IDENTITY)
-	var k := (1.0 if t != "castello" else 0.8) / maxf(ab.size.x, 0.001)
+	var k := (1.55 if t != "castello" else 1.2) / maxf(ab.size.x, 0.001)
 	n.scale = Vector3.ONE * k
 	n.rotation.y = -d * PI * 0.5
-	var c := Vector3(d * LOC_X, 0, -0.2)
+	var c := Vector3(d * LOC_X, 0, -0.95)
 	var ctr := Vector3(ab.position.x + ab.size.x * 0.5, ab.position.y, ab.position.z + ab.size.z * 0.5) * k
 	n.position = c - n.basis * ctr
 	mondo.add_child(n)
+	# il nome della località accanto, lungo il lato lungo
+	var w := _aabb(n, Transform3D.IDENTITY)
+	# davanti al modello (verso chi guarda), lungo il lato lungo
+	var nome: String = e.lnome(l)
+	var lung: float = UI.font_title.get_string_size(nome, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x * 0.0048
+	_scritta(nome, Vector3(d * LOC_X, 0.004, minf(w.end.z + 0.12 + lung * 0.5, LH * 0.5 - 0.1 - lung * 0.5)), 64, Color("#2b1a10"), UI.font_title, d)
 
 
 ## Le mura dell'Assalto: un largo cammino di ronda lungo tutto il Fronte del difensore, con merli verso
@@ -374,8 +382,10 @@ func _mura() -> void:
 	# i settori del Fronte scritti sul camminamento, e la Guarnigione
 	for p in 3:
 		var nm: String = e.nome_pos(b["dif"], p)
-		_scritta(nm.capitalize() if p != 1 else "Centro", Vector3(d * (MURO[1] - 0.35), HM + 0.008, _z_settore(p) - ZS * 0.5 + 0.17), 42, Color("#2b1a10"))
-	_scritta("Guarnigione", Vector3(d * (MURO[0] + 0.3), HM + 0.008, zmax - 0.42), 40, Color("#f2e6c8")).rotation.y = -PI * 0.5 * d
+		_scritta(nm.capitalize() if p != 1 else "Centro", Vector3(d * (MURO[1] - 0.14), HM + 0.008, _z_settore(p)), 44, Color("#2b1a10"), null, d)
+	# i settori disegnati anche sul camminamento, come a terra
+	for zz in [-ZS * 0.5, ZS * 0.5]:
+		_linea(Vector3(d * MURO[0], HM + 0.007, zz), Vector3(d * MURO[1], HM + 0.007, zz), 0.02)
 
 
 ## Le Opere d'assedio (Sortita e Sortita di soccorso): una palizzata di pali davanti a chi assedia.
@@ -411,7 +421,7 @@ func _slot(h: String) -> Vector3:
 	for p in 3:
 		if b["fronte"][s][p] == h:
 			if murato:
-				return Vector3(d * (MURO[1] - 0.42), HM, _z_settore(p))
+				return Vector3(d * ((MURO[0] + MURO[1]) * 0.5 + 0.25), HM, _z_settore(p))
 			return Vector3(d * (FR[0] + FR[1]) * 0.5, 0, _z_settore(p))
 	var ris: Array = b["riserva"][s]
 	var j := ris.find(h)
@@ -456,7 +466,7 @@ func _nuovo_reparto(h: String, s: int) -> void:
 		cm.height = 0.42
 		asta.mesh = cm
 		asta.material_override = _mat(Color("#3a2414"), 0.8)
-		asta.position = Vector3(_dir(s) * 0.36, 0.21, 0)
+		asta.position = Vector3(_dir(s) * 0.22, 0.21, 0)
 		nodo.add_child(asta)
 		var band := MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -469,7 +479,7 @@ func _nuovo_reparto(h: String, s: int) -> void:
 		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		bm.roughness = 0.6
 		band.material_override = bm
-		band.position = Vector3(_dir(s) * 0.36, 0.34, 0.012)
+		band.position = Vector3(_dir(s) * 0.22, 0.34, 0.012)
 		nodo.add_child(band)
 		r["band"] = band
 	var lbl := Label3D.new()
