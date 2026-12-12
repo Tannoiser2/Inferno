@@ -52,8 +52,7 @@ var yaw := 0.0
 var pitch := 0.62
 var dist := 4.1
 var target := Vector3(0, 0, 0.15)
-var _touches := {}
-var _pinch := {}
+var tocco := ToccoMappa.new()
 var _press := Vector2.ZERO
 var _moved := false
 var _mats := {}
@@ -1189,41 +1188,21 @@ func _clic(sp: Vector2) -> void:
 # ================================================================ comandi
 
 func _gui_input(ev: InputEvent) -> void:
-	if ev is InputEventScreenTouch:
-		if ev.pressed:
-			_touches[ev.index] = ev.position
-			if _touches.size() == 1:
-				_press = ev.position
-				_moved = false
-		else:
-			var tap: bool = _touches.size() == 1 and not _moved and ev.position.distance_to(_press) < 14.0
-			_touches.erase(ev.index)
-			if tap:
-				_clic(ev.position)
-		_pinch = {}
+	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+		# gesti con le dita (modulo comune ToccoMappa): un dito sposta, due dita pizzicano, ruotano
+		# nello stesso verso delle dita e, salendo o scendendo insieme, inclinano la vista;
+		# dopo un gesto a due dita il dito rimasto non sposta la mappa finché non si staccano tutte
+		var g := tocco.evento(ev)
+		if g["clic"]:
+			_clic(g["centro"])
+		dist = clampf(dist / g["zoom"], 1.4, 12.0)
+		yaw += g["ruota"]                                              # la mappa gira come le dita
+		pitch = clampf(pitch + g["inclina"] * 0.004, 0.2, 1.45)   # dita che salgono: vista più radente
+		_trascina(g["sposta"])
 		accept_event()
 		return
-	if ev is InputEventScreenDrag:
-		_touches[ev.index] = ev.position
-		if _touches.size() == 1:
-			if ev.position.distance_to(_press) > 10.0:
-				_moved = true
-			if _moved:
-				_trascina(ev.relative)
-		elif _touches.size() >= 2:
-			_moved = true
-			var keys := _touches.keys()
-			var a: Vector2 = _touches[keys[0]]
-			var c: Vector2 = _touches[keys[1]]
-			var mid := (a + c) * 0.5
-			var dd := a.distance_to(c)
-			var ang := (c - a).angle()
-			if not _pinch.is_empty():
-				dist = clampf(dist * _pinch["d"] / maxf(1.0, dd), 1.4, 12.0)
-				yaw -= ang - _pinch["ang"]
-				pitch = clampf(pitch + (mid.y - _pinch["mid"].y) * 0.004, 0.2, 1.45)
-				_cam()
-			_pinch = {"d": dd, "ang": ang, "mid": mid}
+	# il mouse finto generato dal tocco è già gestito qui sopra come tocco
+	if ToccoMappa.mouse_finto(ev):
 		accept_event()
 		return
 	if ev is InputEventMagnifyGesture:
@@ -1245,10 +1224,10 @@ func _gui_input(ev: InputEvent) -> void:
 		elif ev.pressed:
 			_press = ev.position
 			_moved = false
-		elif ev.button_index == MOUSE_BUTTON_LEFT and not _moved and _touches.is_empty():
+		elif ev.button_index == MOUSE_BUTTON_LEFT and not _moved:
 			_clic(ev.position)
 		accept_event()
-	elif ev is InputEventMouseMotion and ev.button_mask != 0 and _touches.is_empty():
+	elif ev is InputEventMouseMotion and ev.button_mask != 0:
 		if ev.position.distance_to(_press) > 6.0:
 			_moved = true
 		if ev.button_mask & MOUSE_BUTTON_MASK_RIGHT:

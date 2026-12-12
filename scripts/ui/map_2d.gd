@@ -20,10 +20,9 @@ var hot := {}                    # località -> etichetta
 var sel_lord := ""
 var flash := {}                  # località -> tempo rimasto
 var anim_pos := {}               # signore -> posizione mostrata (per i movimenti)
-var _touches := {}
+var tocco := ToccoMappa.new()
 var _dragging := false
 var _press_pos := Vector2.ZERO
-var _pinch := {}
 var _fitted := false
 var _t := 0.0
 var _lord_rects := {}            # signore -> [centro, raggio] in coordinate mappa
@@ -117,45 +116,23 @@ func _process(dt: float) -> void:
 func _gui_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenDrag or ev is InputEventMagnifyGesture or ev is InputEventPanGesture:
 		_fitted = true
-	if ev is InputEventScreenTouch:
-		if ev.pressed:
-			_touches[ev.index] = ev.position
-			if _touches.size() == 1:
-				_press_pos = ev.position
-				_dragging = false
-			_pinch = {}
-		else:
-			var tap: bool = _touches.size() == 1 and not _dragging and ev.position.distance_to(_press_pos) < 14.0
-			_touches.erase(ev.index)
-			_pinch = {}
-			if tap:
-				_click(ev.position)
+	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+		# gesti con le dita (modulo comune ToccoMappa): un dito sposta, due dita pizzicano e ruotano
+		# nello stesso verso delle dita; dopo un gesto a due dita il dito rimasto non sposta la mappa
+		# finché non si staccano tutte
+		var g := tocco.evento(ev)
+		if g["clic"]:
+			_click(g["centro"])
+		# il punto della mappa sotto le dita resta sotto le dita (zoom e rotazione attorno al centro del gesto)
+		var prima := to_map(g["centro"] - g["sposta"])
+		zoom = clampf(zoom * g["zoom"], 0.1, 2.5)
+		rot = wrapf(rot + g["ruota"], -PI, PI)
+		pan += g["centro"] - to_screen(prima)
+		queue_redraw()
 		accept_event()
 		return
-	if ev is InputEventScreenDrag:
-		_touches[ev.index] = ev.position
-		if _touches.size() == 1:
-			if ev.position.distance_to(_press_pos) > 10.0:
-				_dragging = true
-			if _dragging:
-				pan += ev.relative
-				queue_redraw()
-		elif _touches.size() >= 2:
-			_dragging = true
-			var keys := _touches.keys()
-			var a: Vector2 = _touches[keys[0]]
-			var b: Vector2 = _touches[keys[1]]
-			var mid := (a + b) * 0.5
-			var d := a.distance_to(b)
-			var ang := (b - a).angle()
-			if not _pinch.is_empty():
-				var f: float = d / maxf(1.0, _pinch["d"])
-				var bp := to_map(_pinch["mid"])
-				zoom = clampf(zoom * f, 0.1, 2.5)
-				rot = wrapf(rot + (ang - _pinch["ang"]), -PI, PI)
-				pan += mid - to_screen(bp)
-				queue_redraw()
-			_pinch = {"d": d, "ang": ang, "mid": mid}
+	# il mouse finto generato dal tocco è già gestito qui sopra come tocco
+	if ToccoMappa.mouse_finto(ev):
 		accept_event()
 		return
 	if ev is InputEventMagnifyGesture:
@@ -178,11 +155,11 @@ func _gui_input(ev: InputEvent) -> void:
 				_press_pos = ev.position
 				_dragging = false
 			else:
-				if not _dragging and ev.button_index == MOUSE_BUTTON_LEFT and ev.position.distance_to(_press_pos) < 8.0 and _touches.is_empty():
+				if not _dragging and ev.button_index == MOUSE_BUTTON_LEFT and ev.position.distance_to(_press_pos) < 8.0:
 					_click(ev.position)
 				_dragging = false
 		accept_event()
-	elif ev is InputEventMouseMotion and ev.button_mask != 0 and _touches.is_empty():
+	elif ev is InputEventMouseMotion and ev.button_mask != 0:
 		if ev.position.distance_to(_press_pos) > 8.0:
 			_dragging = true
 			_fitted = true
